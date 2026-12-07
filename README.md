@@ -41,9 +41,10 @@ the subject.
 
 ### Prerequisites
 - Docker and Docker Compose installed
-- Domain haiqbal.42.fr pointing to 192.168.56.10 in /etc/hosts
+- Domain haiqbal.42.fr mapped to the VM's reachable IP address in /etc/hosts
 - Secrets files present in the secrets/ folder
-- .env file present in srcs/
+- Local configuration copied from srcs/.env.example to srcs/.env
+- Local TLS certificate and key generated as described in DEV_DOC.md
 
 ### Running the project
 ```bash
