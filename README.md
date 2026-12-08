@@ -3,80 +3,140 @@
 # Inception
 
 ## Description
+This project runs a WordPress site behind NGINX with TLS, with MariaDB as its
+database. Each service is built from its own Debian 12-based image and runs in
+its own container. Docker Compose connects the services on a private bridge
+network; only NGINX publishes a host port.
 
-Inception is a system administration project that uses Docker to set up a small
-infrastructure composed of different services. The entire project runs inside a
-Virtual Machine and uses Docker Compose to orchestrate the containers.
+## Architecture
 
-The infrastructure consists of:
-- **NGINX** — the only entry point, using TLSv1.2/TLSv1.3 on port 443
-- **WordPress + php-fpm** — the web application
-- **MariaDB** — the database
+```text
+Browser -- HTTPS :443 --> NGINX -- FastCGI --> WordPress/PHP-FPM
+                                             |
+                                             +-- MariaDB :3306
+```
 
-## Project Description
+The database and WordPress files persist in named Docker volumes backed by
+`$HOME/data/mariadb` and `$HOME/data/wordpress`. NGINX mounts the WordPress
+files read-only.
 
-### Docker vs Virtual Machines
-Virtual Machines emulate entire hardware and run a full OS, making them heavy
-but fully isolated. Docker containers share the host OS kernel, making them
-lightweight and faster to start, but with less isolation than VMs.
+## Requirements
 
-### Secrets vs Environment Variables
-Environment variables are visible in the process environment and can be exposed
-in logs. Docker secrets are mounted as files inside containers at runtime,
-making them more secure for sensitive data like passwords.
+- Docker Engine and Docker Compose v1 (`docker-compose`)
+- `make`
+- A local hosts-file entry mapping the configured domain to the VM's local IP
 
-### Docker Network vs Host Network
-Docker network creates an isolated virtual network between containers, so they
-can communicate with each other without exposing ports to the host. Host network
-removes this isolation and shares the host's network directly — forbidden in
-this project.
+The `make up` target creates the two host data directories automatically.
+Use the account that will run the project so `$HOME/data` resolves to
+`/home/<login>/data`, as required by the subject.
 
-### Docker Volumes vs Bind Mounts
-Docker named volumes are managed by Docker and stored in Docker's directory.
-Bind mounts map a host directory directly into the container. This project uses
-named volumes configured to store data in /home/haiqbal/data, as required by
-the subject.
+If GNU Make is not installed, install it with `sudo apt update` followed by
+`sudo apt install make`.
 
 ## Instructions
 
-### Prerequisites
-- Docker and Docker Compose installed
-- Domain haiqbal.42.fr pointing to 192.168.56.10 in /etc/hosts
-- Secrets files present in the secrets/ folder
-- .env file present in srcs/
+1. Copy `.env.example` to `.env`. Set `DOMAIN_NAME` to
+   `<login>.42.fr` and replace every `CHANGE_ME` value with a unique, strong
+   password. Set `WP_ADMIN_USER` to a name that does not contain `admin`.
+   Keep `.env` private; it is ignored by Git.
+2. Map the configured domain to the VM's local IP in the VM's hosts file. For
+   a browser running inside the VM, `127.0.0.1` is suitable.
+3. Start the stack from the repository root:
 
-### Running the project
-```bash
-make
-```
+   ```sh
+   make
+   ```
 
-### Stopping the project
-```bash
+   Run `make help` to see the available targets. Your account needs access to
+   the Docker socket; membership in the `docker` group provides that access
+   but effectively grants root-level control of the VM.
+
+4. Open `https://<login>.42.fr` in a browser. The generated self-signed
+   certificate causes a browser warning; verify the domain and continue only
+   when testing this local VM.
+
+Useful commands:
+
+```sh
+make status
+make logs
 make down
-```
-
-### Full cleanup
-```bash
+make up
+make re
+make clean
 make fclean
 ```
 
-### Accessing the site
-- Website: https://haiqbal.42.fr
-- Admin panel: https://haiqbal.42.fr/wp-admin
+`make down` and `make clean` stop and remove the containers and network but
+preserve the named volumes and their data. `make fclean` asks for confirmation
+before permanently deleting the project images and `$HOME/data/mariadb` and
+`$HOME/data/wordpress`. It uses a temporary root-owned Debian helper container
+to clean files created by the MariaDB and WordPress service accounts, then
+returns the empty directories to the invoking user.
 
 ## Resources
 
-- [Docker documentation](https://docs.docker.com)
+- [Docker Engine documentation](https://docs.docker.com/engine/)
+- [Docker Compose documentation](https://docs.docker.com/compose/)
 - [NGINX documentation](https://nginx.org/en/docs/)
-- [WordPress CLI](https://wp-cli.org/)
-- [MariaDB documentation](https://mariadb.com/kb/en/)
-- [php-fpm documentation](https://www.php.net/manual/en/install.fpm.php)
+- [WordPress documentation](https://wordpress.org/documentation/)
+- [MariaDB Server documentation](https://mariadb.com/kb/en/documentation/)
 
-### AI Usage
-Claude AI was used to assist with:
-- Understanding Docker networking and volume concepts
-- Debugging container configuration issues
-- Writing shell scripts for container initialization
-- Structuring the project layout
+## Optional Windows browser with VirtualBox NAT
 
-All generated content was reviewed, tested, and understood before use.
+Forward a free Windows host port such as `8443` to the VM's guest port `443`.
+Add `127.0.0.1 <login>.42.fr` to the Windows hosts file. Set the WordPress
+canonical URLs to include the forwarded port:
+
+```sh
+sudo docker exec srcs_wordpress_1 wp option update home \
+  'https://<login>.42.fr:8443' --allow-root
+sudo docker exec srcs_wordpress_1 wp option update siteurl \
+  'https://<login>.42.fr:8443' --allow-root
+```
+
+Then browse to `https://<login>.42.fr:8443`. Before standard evaluation on
+port 443, restore both URLs to `https://<login>.42.fr` (without `:8443`).
+These settings are stored in the WordPress database and survive container
+recreation.
+
+## Project comparisons
+
+### Containers and virtual machines
+
+A virtual machine runs a complete guest operating system with its own kernel,
+which provides strong isolation but uses more memory and startup time.
+Containers share the host kernel and package only the application environment,
+so they are generally lighter and faster to start. Containers still need
+careful configuration and should not be treated as a security boundary
+equivalent to a separate machine.
+
+### Debian and Alpine
+
+Debian provides a broad package ecosystem and familiar GNU tooling, which makes
+service setup and troubleshooting straightforward. Alpine images are smaller
+and use musl and BusyBox, but differences in libc and utilities can require
+extra care. This project uses Debian 12 consistently for its service images.
+
+### Bridge networking and host networking
+
+The user-defined bridge network gives the services private DNS names and
+container-to-container connectivity. Host networking would remove that
+network isolation and can introduce port conflicts. Only the NGINX container
+publishes port 443 to the host.
+
+### Environment variables and Docker secrets
+
+Environment variables are convenient for local Compose configuration, but
+they may be visible to users who can inspect container metadata. This project
+uses an ignored `.env` file for the required local setup; it must not be
+committed or shared. Docker secrets are preferable for production deployments
+because they are mounted as files and can be managed separately from the
+application configuration.
+
+## AI use
+
+AI assistance was used to draft parts of this project. The project owner must
+review and understand the Dockerfiles, scripts, Compose configuration, and
+security implications, test the system, and take responsibility for the final
+implementation.

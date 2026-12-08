@@ -1,62 +1,54 @@
-# User Documentation
+# User documentation
 
-## What services are provided?
+## Start the website
 
-This stack provides a fully functional WordPress website accessible via HTTPS.
+From the project root, ensure `.env` exists and has unique passwords in place
+of all placeholders. Start the services with:
 
-| Service | Role |
-|---------|------|
-| NGINX | Web server, entry point on port 443 (HTTPS only) |
-| WordPress | Content management system |
-| MariaDB | Database storing all WordPress content |
-
-## Starting the project
-
-```bash
-cd /home/haiqbal/inception
+```sh
 make
 ```
 
-This builds and starts all containers. Wait about 30 seconds for WordPress to fully initialize on first run.
+If the shell reports `make: command not found`, install GNU Make with
+`sudo apt update` and `sudo apt install make`.
 
-## Stopping the project
+Your account needs access to the Docker socket to run these commands without
+`sudo`. Membership in the `docker` group provides access but effectively
+grants root-level control of the VM.
 
-```bash
-make down
+Visit `https://<login>.42.fr`, using the domain configured in `.env`. NGINX
+uses a self-signed certificate for this local project, so a browser will show
+a certificate warning. Do not use this certificate setup as-is for a public
+website.
+
+The WordPress administrator account is configured by `WP_ADMIN_USER` and
+`WP_ADMIN_PASSWORD` in the private `.env` file. The additional author account
+is configured by `WP_USER` and `WP_USER_PASSWORD`. Never share or commit those
+credentials. These WordPress account passwords are applied only when the
+accounts are first created; change an existing account's password in the
+WordPress dashboard.
+
+## Service controls
+
+```sh
+make status   # Show service state
+make logs     # Follow service logs
+make down     # Stop and remove containers and network; keep site data
+make up       # Start the services again
+make re       # Recreate the running stack
+make fclean   # Permanently erase project images and data; asks first
 ```
 
-## Accessing the website
+The database and WordPress files are stored under `$HOME/data` (that is,
+`/home/<login>/data`). They remain there when the containers stop or are
+rebuilt. Back up these directories before making system-level changes.
 
-- **Website:** https://haiqbal.42.fr
-- **Admin panel:** https://haiqbal.42.fr/wp-admin
+## Troubleshooting
 
-> Note: Accept the SSL certificate warning in your browser — the certificate is self-signed.
-
-## Credentials
-
-| Account | Username | Password location |
-|---------|----------|-------------------|
-| WordPress Admin | haiqbal_admin | secrets/db_password.txt |
-| WordPress User | haiqbal | secrets/credentials.txt |
-| MariaDB root | root | secrets/db_root_password.txt |
-| MariaDB user | wpuser | secrets/db_password.txt |
-
-> Credentials are stored locally in the `secrets/` folder and are never committed to Git.
-
-## Checking services are running
-
-```bash
-docker ps
-```
-
-You should see 3 containers with status `Up`:
-- nginx
-- wordpress
-- mariadb
-
-To check logs of a specific service:
-```bash
-docker logs nginx
-docker logs wordpress
-docker logs mariadb
-```
+- If the site does not resolve, check that the domain in `.env` maps to the
+  VM's local IP in the VM's hosts file.
+- If a service fails to start, inspect `make status` and `make logs`.
+- Do not change database credentials in `.env` after initialization without
+  coordinating the MariaDB account and WordPress's `wp-config.php`. Changing
+  `.env` alone is not a safe database credential migration.
+- Only NGINX is published to the host, on port 443.

@@ -1,29 +1,32 @@
-FROM debian:bookworm
+FROM debian:12-slim
 
-RUN apt-get update && apt-get install -y \
-    php8.2-fpm \
-    php8.2-mysql \
-    php8.2-curl \
-    php8.2-gd \
-    php8.2-mbstring \
-    php8.2-xml \
-    php8.2-zip \
-    wget \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+ENV DEBIAN_FRONTEND=noninteractive
 
-RUN wget https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar \
-    && chmod +x wp-cli.phar \
-    && mv wp-cli.phar /usr/local/bin/wp
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        php-fpm \
+        php-curl \
+        php-gd \
+        php-intl \
+        php-mbstring \
+        php-mysql \
+        php-xml \
+        php-zip \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSLo /usr/local/bin/wp \
+        https://github.com/wp-cli/wp-cli/releases/download/v2.12.0/wp-cli-2.12.0.phar \
+    && chmod 0755 /usr/local/bin/wp
 
 COPY conf/www.conf /etc/php/8.2/fpm/pool.d/www.conf
-COPY tools/setup.sh /setup.sh
+COPY tools/entrypoint.sh /usr/local/bin/entrypoint.sh
 
-RUN chmod +x /setup.sh
+RUN chmod 0755 /usr/local/bin/entrypoint.sh \
+    && mkdir -p /run/php
 
-RUN mkdir -p /var/www/html && \
-    mkdir -p /run/php
+WORKDIR /var/www/html
 
 EXPOSE 9000
 
-ENTRYPOINT ["/setup.sh"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

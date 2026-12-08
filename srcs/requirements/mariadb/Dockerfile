@@ -1,14 +1,16 @@
-FROM debian:bookworm
+FROM debian:12-slim
 
-RUN apt-get update && apt-get install -y \
-    mariadb-server \
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends mariadb-server \
     && rm -rf /var/lib/apt/lists/*
 
 COPY conf/50-server.cnf /etc/mysql/mariadb.conf.d/50-server.cnf
-COPY tools/init.sh /init.sh
+COPY tools/entrypoint.sh /usr/local/bin/entrypoint.sh
 
-RUN chmod +x /init.sh
+RUN chmod 0755 /usr/local/bin/entrypoint.sh
 
 EXPOSE 3306
 
-ENTRYPOINT ["/init.sh"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

@@ -1,135 +1,72 @@
-# Developer Documentation
+# Developer documentation
 
-## Setting up from scratch
+## Layout
 
-### Prerequisites
-- Debian 12 VM with Docker and Docker Compose installed
-- Git configured with your 42 credentials
-- SSH access to the VM
+- `srcs/docker-compose.yml` defines the three services, their bridge network,
+  health checks, and persistent named volumes.
+- `srcs/requirements/mariadb` builds MariaDB and initializes the database and
+  application account on first startup.
+- `srcs/requirements/wordpress` builds PHP-FPM and installs/configures
+  WordPress on first startup.
+- `srcs/requirements/nginx` builds the HTTPS reverse proxy and creates a
+  self-signed certificate when the container starts.
+- `.env.example` is the safe configuration template. Copy it to the ignored
+  `.env` and replace all placeholders locally.
 
-### 1. Clone the repository
-```bash
-git clone git@vogsphere.42abudhabi.ae:vogsphere/intra-uuid-b082580d-ba1a-4364-b383-db990051e703-7842791-haiqbal inception
-cd inception
+## Build and validate
+
+Run commands from the repository root:
+
+```sh
+docker-compose --env-file .env -f srcs/docker-compose.yml config --services
+make build
+make up
+make status
+make logs
+make re
 ```
 
-### 2. Create the secrets files
-```bash
-mkdir -p secrets
-echo "your_db_password" > secrets/db_password.txt
-echo "your_db_root_password" > secrets/db_root_password.txt
-echo "your_wp_user_password" > secrets/credentials.txt
-```
+The invoking user needs Docker socket access. Membership in the `docker`
+group provides it but effectively grants root-level control of the VM.
 
-### 3. Create the .env file
-```bash
-nano srcs/.env
-```
+`make clean` preserves persistent site data. `make fclean` removes project
+images and volumes and deletes the MariaDB and WordPress data directories
+after an interactive confirmation. A temporary Debian helper container runs
+as root only to delete service-owned files from those two host data folders;
+the recreated folders are owned by the invoking user.
 
-Fill in:
-```
-DOMAIN_NAME=haiqbal.42.fr
-MYSQL_DATABASE=wordpress
-MYSQL_USER=wpuser
-MYSQL_PASSWORD_FILE=/run/secrets/db_password
-MYSQL_ROOT_PASSWORD_FILE=/run/secrets/db_root_password
-WP_ADMIN_USER=haiqbal_admin
-WP_ADMIN_PASSWORD_FILE=/run/secrets/db_password
-WP_ADMIN_EMAIL=haiqbal@student.42abudhabi.ae
-WP_USER=haiqbal
-WP_USER_EMAIL=haiqbal2@student.42abudhabi.ae
-WP_USER_PASSWORD_FILE=/run/secrets/credentials
-```
+Build contexts are relative to the Compose file. Service-to-service traffic
+uses the `inception` bridge network; NGINX resolves `wordpress` over that
+network, and WordPress resolves `mariadb`.
 
-### 4. Add domain to /etc/hosts
-```bash
-echo "192.168.56.10 haiqbal.42.fr" >> /etc/hosts
-```
+## VirtualBox forwarded-port behavior
 
-### 5. Generate SSL certificate
-```bash
-openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
-    -keyout srcs/requirements/nginx/conf/haiqbal.42.fr.key \
-    -out srcs/requirements/nginx/conf/haiqbal.42.fr.crt \
-    -subj "/C=AE/ST=AbuDhabi/L=AbuDhabi/O=42/OU=42/CN=haiqbal.42.fr"
-```
+When VirtualBox forwards a Windows host port such as `8443` to guest port
+`443`, NGINX receives the connection on `443`, while the HTTP `Host` header
+contains the external port. Its custom FastCGI parameter file preserves that
+port for WordPress only when the host matches `DOMAIN_NAME`; otherwise it
+falls back to NGINX's normalized host and port. Set the WordPress `home` and
+`siteurl` database options to the forwarded URL for Windows testing, then
+restore the portless HTTPS URL before standard evaluation.
 
-### 6. Build and launch
-```bash
-make
-```
+## Persistence
 
-## Managing containers
+The named volumes `mariadb_data` and `wordpress_data` use Docker's local driver
+with bind-backed storage at `$HOME/data/mariadb` and `$HOME/data/wordpress`
+(`/home/<login>/data/...`). The `make up` target creates these directories
+before Compose starts. The WordPress volume is writable in the
+WordPress container and read-only in NGINX. `make down` preserves both volumes.
 
-| Command | Description |
-|---------|-------------|
-| `make` | Build and start all containers |
-| `make down` | Stop all containers |
-| `make re` | Restart all containers |
-| `make clean` | Stop and remove containers and images |
-| `make fclean` | Full cleanup including data volumes |
+## Configuration and security notes
 
-## Useful Docker commands
-
-```bash
-# View running containers
-docker ps
-
-# View logs
-docker logs -f nginx
-docker logs -f wordpress
-docker logs -f mariadb
-
-# Enter a container shell
-docker exec -it nginx bash
-docker exec -it wordpress bash
-docker exec -it mariadb bash
-
-# View volumes
-docker volume ls
-
-# View networks
-docker network ls
-```
-
-## Data persistence
-
-All persistent data is stored in:
-- `/home/haiqbal/data/mariadb/` — MariaDB database files
-- `/home/haiqbal/data/wordpress/` — WordPress site files
-
-These are Docker named volumes configured with a local driver pointing to those paths. Data persists across container restarts but is wiped with `make fclean`.
-
-## Project structure
-
-```
-inception/
-├── Makefile
-├── .gitignore
-├── README.md
-├── USER_DOC.md
-├── DEV_DOC.md
-├── secrets/              ← not in Git
-│   ├── db_password.txt
-│   ├── db_root_password.txt
-│   └── credentials.txt
-└── srcs/
-    ├── .env              ← not in Git
-    ├── docker-compose.yml
-    └── requirements/
-        ├── nginx/
-        │   ├── Dockerfile
-        │   ├── conf/
-        │   │   ├── nginx.conf
-        │   │   ├── haiqbal.42.fr.crt   ← not in Git
-        │   │   └── haiqbal.42.fr.key   ← not in Git
-        │   └── tools/
-        ├── wordpress/
-        │   ├── Dockerfile
-        │   ├── conf/www.conf
-        │   └── tools/setup.sh
-        └── mariadb/
-            ├── Dockerfile
-            ├── conf/50-server.cnf
-            └── tools/init.sh
-```
+- Keep `.env` private and out of version control. Never put passwords in a
+  Dockerfile or commit them in a Compose file.
+- The database entrypoint accepts hexadecimal passwords and conservative
+  database/user names to keep its SQL initialization safe.
+- The WordPress admin username is rejected if it contains `admin`, matching
+  the assignment constraint.
+- TLS is restricted to TLS 1.2 and TLS 1.3. The certificate is self-signed
+  and generated at container startup, which is suitable only for local
+  evaluation.
+- The services use Debian 12-based custom images; no prebuilt service image
+  is used.

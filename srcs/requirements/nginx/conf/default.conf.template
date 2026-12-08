@@ -1,0 +1,42 @@
+map "$host|$http_host" $inception_http_host {
+    default $host;
+    ~*^\Q${DOMAIN_NAME}\E\|\Q${DOMAIN_NAME}\E:(?<inception_http_port>[0-9]+)$ ${DOMAIN_NAME}:$inception_http_port;
+}
+
+map "$host|$http_host" $inception_server_port {
+    default $server_port;
+    ~*^\Q${DOMAIN_NAME}\E\|\Q${DOMAIN_NAME}\E:(?<port_from_host>[0-9]+)$ $port_from_host;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name ${DOMAIN_NAME};
+
+    root /var/www/html;
+    index index.php index.html;
+
+    ssl_certificate /etc/nginx/ssl/server.crt;
+    ssl_certificate_key /etc/nginx/ssl/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:TLS:10m;
+    ssl_session_timeout 10m;
+
+    add_header X-Content-Type-Options nosniff always;
+
+    location / {
+        try_files $uri $uri/ /index.php?$args;
+    }
+
+    location ~ \.php$ {
+        try_files $uri =404;
+        fastcgi_pass wordpress:9000;
+        include /etc/nginx/fastcgi_params.inception;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param HTTPS on;
+    }
+
+    location ~ /\. {
+        deny all;
+    }
+}

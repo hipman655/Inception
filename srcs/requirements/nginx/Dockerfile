@@ -1,14 +1,19 @@
-FROM debian:bookworm
+FROM debian:12-slim
 
-RUN apt-get update && apt-get install -y \
-    nginx \
-    openssl \
-    && rm -rf /var/lib/apt/lists/*
+ENV DEBIAN_FRONTEND=noninteractive
 
-COPY conf/haiqbal.42.fr.crt /etc/nginx/ssl/haiqbal.42.fr.crt
-COPY conf/haiqbal.42.fr.key /etc/nginx/ssl/haiqbal.42.fr.key
-COPY conf/nginx.conf /etc/nginx/nginx.conf
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gettext-base nginx openssl \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /etc/nginx/sites-enabled/default \
+    && mkdir -p /etc/nginx/ssl
+
+COPY conf/default.conf.template /etc/nginx/templates/default.conf.template
+COPY conf/fastcgi_params /etc/nginx/fastcgi_params.inception
+COPY tools/entrypoint.sh /usr/local/bin/entrypoint.sh
+
+RUN chmod 0755 /usr/local/bin/entrypoint.sh
 
 EXPOSE 443
 
-CMD ["nginx", "-g", "daemon off;"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

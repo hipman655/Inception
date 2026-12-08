@@ -1,4 +1,1 @@
-secrets/
-srcs/.env
-srcs/requirements/nginx/conf/haiqbal.42.fr.crt
-srcs/requirements/nginx/conf/haiqbal.42.fr.key
+.env

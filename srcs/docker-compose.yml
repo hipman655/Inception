@@ -1,87 +1,90 @@
-
-secrets:
-  db_password:
-    file: ../secrets/db_password.txt
-  db_root_password:
-    file: ../secrets/db_root_password.txt
-  credentials:
-    file: ../secrets/credentials.txt
+version: "3.8"
 
 services:
   mariadb:
+    image: inception-mariadb:1.0
     build:
       context: ./requirements/mariadb
-      dockerfile: Dockerfile
-    image: mariadb
-    container_name: mariadb
-    env_file: .env
-    secrets:
-      - db_password
-      - db_root_password
+    restart: always
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?MYSQL_DATABASE is required}
+      MYSQL_USER: ${MYSQL_USER:?MYSQL_USER is required}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
     volumes:
-      - mariadb:/var/lib/mysql
+      - mariadb_data:/var/lib/mysql
     networks:
       - inception
-    restart: on-failure
-    environment:
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
-      MYSQL_USER: ${MYSQL_USER}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mariadb-admin ping --protocol=socket --user=root --password="$$MYSQL_ROOT_PASSWORD" --silent
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
 
   wordpress:
+    image: inception-wordpress:1.0
     build:
       context: ./requirements/wordpress
-      dockerfile: Dockerfile
-    image: wordpress
-    container_name: wordpress
-    env_file: .env
-    secrets:
-      - db_password
-      - credentials
+    restart: always
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:?DOMAIN_NAME is required}
+      MYSQL_HOST: mariadb
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?MYSQL_DATABASE is required}
+      MYSQL_USER: ${MYSQL_USER:?MYSQL_USER is required}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}
+      WP_ADMIN_USER: ${WP_ADMIN_USER:?WP_ADMIN_USER is required}
+      WP_ADMIN_PASSWORD: ${WP_ADMIN_PASSWORD:?WP_ADMIN_PASSWORD is required}
+      WP_ADMIN_EMAIL: ${WP_ADMIN_EMAIL:?WP_ADMIN_EMAIL is required}
+      WP_USER: ${WP_USER:?WP_USER is required}
+      WP_USER_PASSWORD: ${WP_USER_PASSWORD:?WP_USER_PASSWORD is required}
+      WP_USER_EMAIL: ${WP_USER_EMAIL:?WP_USER_EMAIL is required}
     volumes:
-      - wordpress:/var/www/html
+      - wordpress_data:/var/www/html
     networks:
       - inception
-    restart: on-failure
-    depends_on:
-      - mariadb
-    environment:
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
-      MYSQL_USER: ${MYSQL_USER}
-      DOMAIN_NAME: ${DOMAIN_NAME}
-      WP_ADMIN_USER: ${WP_ADMIN_USER}
-      WP_ADMIN_EMAIL: ${WP_ADMIN_EMAIL}
-      WP_USER: ${WP_USER}
-      WP_USER_EMAIL: ${WP_USER_EMAIL}
+    healthcheck:
+      test: ["CMD-SHELL", "php -r '$$socket = @fsockopen(\"127.0.0.1\", 9000); exit($$socket ? 0 : 1);'"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
 
   nginx:
+    image: inception-nginx:1.0
     build:
       context: ./requirements/nginx
-      dockerfile: Dockerfile
-    image: nginx
-    container_name: nginx
-    volumes:
-      - wordpress:/var/www/html
+    restart: always
+    depends_on:
+      wordpress:
+        condition: service_healthy
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:?DOMAIN_NAME is required}
     ports:
       - "443:443"
+    volumes:
+      - wordpress_data:/var/www/html:ro
     networks:
       - inception
-    restart: on-failure
-    depends_on:
-      - wordpress
 
 volumes:
-  mariadb:
+  mariadb_data:
     driver: local
     driver_opts:
       type: none
       o: bind
-      device: /home/haiqbal/data/mariadb
-  wordpress:
+      device: ${HOME}/data/mariadb
+  wordpress_data:
     driver: local
     driver_opts:
       type: none
       o: bind
-      device: /home/haiqbal/data/wordpress
+      device: ${HOME}/data/wordpress
 
 networks:
   inception:
